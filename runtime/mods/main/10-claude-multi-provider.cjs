@@ -247,7 +247,7 @@
           ctx = 1000000;
         } else if (id.includes("grok-4") || id.includes("longcat-2.0") || id.includes("dots-3-note")) {
           ctx = 500000;
-        } else if (id.includes("kimi-k2") || id.includes("mimo-v2") || id.includes("minimax-m") || id.includes("qwen3.6") || id.includes("swe-2") || id.includes("swe-1.7") || id.includes("hy3") || id.includes("hy4") || id.includes("step-") || id.includes("solar-pro4") || id.includes("laguna-") || id.includes("flint-40b")) {
+        } else if (id.includes("kimi-k2") || id.includes("mimo-v2") || id.includes("minimax-m") || id.includes("qwen4") || id.includes("qwen3.6") || id.includes("swe-2") || id.includes("swe-1.7") || id.includes("hy3") || id.includes("hy4") || id.includes("step-") || id.includes("solar-pro4") || id.includes("laguna-") || id.includes("flint-40b")) {
           ctx = 262144;
         } else if (id.includes("claude-") || id.includes("glm-5") || id.includes("swe-") || id.includes("big-pickle") || id.includes("omen-alpha")) {
           ctx = 200000;
@@ -1235,9 +1235,9 @@
                   try {
                     if (chunk && chunk.includes('"message_start"')) {
                       let s = chunk.toString("utf8");
-                      s = s.replace(/"model"\s*:\s*"([^"]+)"/g, (m, p1) => {
-                        if (p1 === `devin/${requestedModel}` || p1.endsWith(`/${requestedModel}`)) {
-                          return `"model":"${requestedModel}"`;
+                      s = s.replace(/("type"\s*:\s*"message_start"[\s\S]{0,260}?"model"\s*:\s*")([^"]+)(")/g, (m, a, p1, c) => {
+                        if (p1 !== requestedModel) {
+                          return `${a}${requestedModel}${c}`;
                         }
                         return m;
                       });

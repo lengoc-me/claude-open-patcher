@@ -78,7 +78,7 @@
         ctx = 1000000;
       } else if (id.includes("grok-4") || id.includes("longcat-2.0") || id.includes("dots-3-note")) {
         ctx = 500000;
-      } else if (id.includes("kimi-k2") || id.includes("mimo-v2") || id.includes("minimax-m") || id.includes("qwen3.6") || id.includes("swe-2") || id.includes("swe-1.7") || id.includes("hy3") || id.includes("hy4") || id.includes("step-") || id.includes("solar-pro4") || id.includes("laguna-") || id.includes("flint-40b")) {
+      } else if (id.includes("kimi-k2") || id.includes("mimo-v2") || id.includes("minimax-m") || id.includes("qwen4") || id.includes("qwen3.6") || id.includes("swe-2") || id.includes("swe-1.7") || id.includes("hy3") || id.includes("hy4") || id.includes("step-") || id.includes("solar-pro4") || id.includes("laguna-") || id.includes("flint-40b")) {
         ctx = 262144;
       } else if (id.includes("claude-") || id.includes("glm-5") || id.includes("swe-") || id.includes("big-pickle") || id.includes("omen-alpha")) {
         ctx = 200000;
@@ -1663,9 +1663,12 @@
   };
 
   function ensureStyles() {
-    if (document.getElementById("lnc-custom-settings-styles")) return;
+    const existing = document.getElementById("lnc-custom-settings-styles");
+    if (existing && existing.getAttribute("data-ver") === "21") return;
+    if (existing) existing.remove();
     const st = document.createElement("style");
     st.id = "lnc-custom-settings-styles";
+    st.setAttribute("data-ver", "21");
     st.textContent = `
       /* Native Claude Settings Sidebar Item Style */
       .lnc-sidebar-tab {
@@ -1734,8 +1737,11 @@
       #lnc-settings-pane-host {
         display: block;
         flex: 1 1 0% !important;
+        grid-row: 2;
+        grid-column: 2;
         width: 100%;
         height: 100%;
+        min-width: 0 !important;
         min-height: 0 !important;
         max-height: 100%;
         box-sizing: border-box;
@@ -2378,12 +2384,55 @@
     return null;
   }
 
+  function measureElementOrContents(el) {
+    if (!el) return { width: 0, height: 0 };
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display !== "contents") {
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height };
+      }
+      let maxW = 0;
+      let maxH = 0;
+      for (const ch of Array.from(el.children || [])) {
+        if (ch.tagName === "STYLE" || ch.tagName === "SCRIPT") continue;
+        const cr = measureElementOrContents(ch);
+        if (cr.width > maxW) maxW = cr.width;
+        maxH += cr.height;
+      }
+      return { width: maxW, height: maxH };
+    } catch (_) {
+      return { width: 0, height: 0 };
+    }
+  }
+
+  function unwrapSettingsContentPane(candidate, leftCol) {
+    if (!candidate || candidate === leftCol || candidate.id === "lnc-settings-pane-host") return null;
+    if (candidate.tagName === "STYLE" || candidate.tagName === "SCRIPT") return null;
+    if (candidate.getAttribute && candidate.getAttribute("data-testid") === "settings-top-row") return null;
+    if (candidate.getAttribute && candidate.getAttribute("data-lnc-native-pane") === "1") return candidate;
+    try {
+      const cs = window.getComputedStyle(candidate);
+      if (cs.display === "contents") {
+        for (const ch of Array.from(candidate.children || [])) {
+          const inner = unwrapSettingsContentPane(ch, leftCol);
+          if (inner) return inner;
+        }
+        return null;
+      }
+      const r = candidate.getBoundingClientRect();
+      if (r.width >= 260 && r.height >= 160) return candidate;
+    } catch (_) {}
+    return null;
+  }
+
   function findSettingsLayout() {
     const bodyTxt = document.body?.innerText || "";
     const isSettingsOpen =
       (bodyTxt.includes("Account") && bodyTxt.includes("Capabilities")) ||
       (bodyTxt.includes("Appearance") && bodyTxt.includes("Desktop app")) ||
-      (bodyTxt.includes("Customize") && bodyTxt.includes("Desktop app"));
+      (bodyTxt.includes("Customize") && bodyTxt.includes("Desktop app")) ||
+      Boolean(document.querySelector('[data-testid="settings-top-row"]'));
     if (!isSettingsOpen) return null;
 
     const desktopAppBtn = findSidebarRowByText(["Desktop app"]);
@@ -2394,20 +2443,23 @@
     if (!anchorBtn) return null;
 
     let splitContainer = anchorBtn.parentElement;
-    for (let i = 0; i < 10 && splitContainer; i++) {
+    for (let i = 0; i < 12 && splitContainer; i++) {
       const children = Array.from(splitContainer.children || []).filter(
         c => c.tagName !== "STYLE" && c.tagName !== "SCRIPT" && c.id !== "lnc-settings-pane-host"
       );
       if (children.length >= 2) {
         const leftCol = children.find(c => c.contains(anchorBtn));
-        const rightCol = children.find(
-          c => c !== leftCol && (
-            c.getAttribute("data-lnc-native-pane") === "1" ||
-            (c.getBoundingClientRect().width >= 260 && c.getBoundingClientRect().height >= 160)
-          )
-        );
+        let rightCol = null;
+        for (const c of children) {
+          if (c === leftCol) continue;
+          const foundPane = unwrapSettingsContentPane(c, leftCol);
+          if (foundPane) {
+            rightCol = foundPane;
+            break;
+          }
+        }
         if (leftCol && rightCol) {
-          const leftRect = leftCol.getBoundingClientRect();
+          const leftRect = measureElementOrContents(leftCol);
           if (leftRect.width >= 110 && leftRect.width <= 360) {
             return {
               anchorBtn,
@@ -2415,7 +2467,7 @@
               codeBtn,
               navContainer: leftCol,
               nativeContentPane: rightCol,
-              splitContainer
+              splitContainer: rightCol.parentElement || splitContainer
             };
           }
         }
@@ -2460,25 +2512,60 @@
   }
   window.__lncResolveClaudeHostOpaqueBg = resolveClaudeHostOpaqueBg;
 
-  window.__lncOpenClaudeCustomHost = function(tabSlug) {
-    activeCustomTab = tabSlug;
-    const layout = findSettingsLayout();
-    if (!layout || !layout.nativeContentPane || !layout.splitContainer) return null;
-    if (layout.navContainer) {
-      layout.navContainer.querySelectorAll("button, a").forEach(btn => {
-        if (!btn.classList.contains("lnc-sidebar-tab") && btn.getAttribute("data-selected") === "focused") {
+  const CUSTOM_TAB_TITLES = {
+    providers: "LLM Providers",
+    catalog: "Model Catalog",
+    "lnc-orchestrator": "LNC Thread Orchestrator",
+    "lnc-mods": "LNC Plugins & Mods",
+    "lnc-claude-meter": "Claude Meter"
+  };
+
+  function deactivateNativeSidebarHighlights(navContainer, tabSlug) {
+    if (navContainer) {
+      navContainer.querySelectorAll("button, a").forEach(btn => {
+        if (btn.classList.contains("lnc-sidebar-tab")) return;
+        if (btn.getAttribute("data-selected") === "focused") {
           btn.setAttribute("data-lnc-prev-selected", "focused");
           btn.removeAttribute("data-selected");
         }
+        if (btn.getAttribute("aria-current") === "page") {
+          btn.setAttribute("data-lnc-prev-aria-current", "page");
+          btn.removeAttribute("aria-current");
+        }
+        if (btn.classList.contains("bg-fill-ghost-selected") || btn.classList.contains("current-nav-row")) {
+          const stashed = [];
+          if (btn.classList.contains("bg-fill-ghost-selected")) {
+            stashed.push("bg-fill-ghost-selected");
+            btn.classList.remove("bg-fill-ghost-selected");
+          }
+          if (btn.classList.contains("current-nav-row")) {
+            stashed.push("current-nav-row");
+            btn.classList.remove("current-nav-row");
+          }
+          if (btn.classList.contains("font-medium")) {
+            stashed.push("font-medium");
+            btn.classList.remove("font-medium");
+          }
+          btn.setAttribute("data-lnc-prev-classes", stashed.join(" "));
+        }
       });
     }
-    document.querySelectorAll(".lnc-sidebar-tab").forEach(el => {
-      el.classList.toggle("active", el.getAttribute("data-lnc-tab") === tabSlug);
-    });
+    const topHeading = document.querySelector('[data-testid="settings-top-row"] .text-heading');
+    if (topHeading && CUSTOM_TAB_TITLES[tabSlug]) {
+      if (!topHeading.hasAttribute("data-lnc-orig-heading")) {
+        topHeading.setAttribute("data-lnc-orig-heading", topHeading.textContent || "");
+      }
+      topHeading.textContent = CUSTOM_TAB_TITLES[tabSlug];
+    }
+  }
+
+  function mountOrReuseSettingsHost(layout) {
     let host = document.getElementById("lnc-settings-pane-host");
     if (!host) {
       host = document.createElement("div");
       host.id = "lnc-settings-pane-host";
+      layout.splitContainer.appendChild(host);
+    } else if (host.parentElement !== layout.splitContainer) {
       layout.splitContainer.appendChild(host);
     }
     const exactBg = resolveClaudeHostOpaqueBg(host, layout.nativeContentPane);
@@ -2487,23 +2574,27 @@
     layout.nativeContentPane.style.display = "none";
     host.style.display = "block";
     return host;
+  }
+
+  window.__lncOpenClaudeCustomHost = function(tabSlug) {
+    activeCustomTab = tabSlug;
+    const layout = findSettingsLayout();
+    if (!layout || !layout.nativeContentPane || !layout.splitContainer) return null;
+    deactivateNativeSidebarHighlights(layout.navContainer, tabSlug);
+    document.querySelectorAll(".lnc-sidebar-tab").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-lnc-tab") === tabSlug);
+    });
+    return mountOrReuseSettingsHost(layout);
   };
   window.__lncGetActiveCustomTab = () => activeCustomTab;
+  window.__lncSwitchCustomSettingsTab = switchCustomTab;
 
   async function switchCustomTab(tabName) {
     activeCustomTab = tabName;
     const layout = findSettingsLayout();
     if (!layout) return;
 
-    // Clear active visual state on native sidebar buttons while a custom tab is open
-    if (layout.navContainer) {
-      layout.navContainer.querySelectorAll("button, a").forEach(btn => {
-        if (!btn.classList.contains("lnc-sidebar-tab") && btn.getAttribute("data-selected") === "focused") {
-          btn.setAttribute("data-lnc-prev-selected", "focused");
-          btn.removeAttribute("data-selected");
-        }
-      });
-    }
+    deactivateNativeSidebarHighlights(layout.navContainer, tabName);
 
     document.querySelectorAll(".lnc-sidebar-tab").forEach(el => {
       el.classList.toggle("active", el.getAttribute("data-lnc-tab") === tabName);
@@ -2517,17 +2608,7 @@
     }
 
     if (layout.nativeContentPane && layout.splitContainer) {
-      let host = document.getElementById("lnc-settings-pane-host");
-      if (!host) {
-        host = document.createElement("div");
-        host.id = "lnc-settings-pane-host";
-        layout.splitContainer.appendChild(host);
-      }
-      const exactBg = resolveClaudeHostOpaqueBg(host, layout.nativeContentPane);
-      host.style.setProperty("--lnc-claude-pane-bg", exactBg);
-      layout.nativeContentPane.setAttribute("data-lnc-native-pane", "1");
-      layout.nativeContentPane.style.display = "none";
-      host.style.display = "block";
+      const host = mountOrReuseSettingsHost(layout);
       renderCustomTabPane(host, tabName);
     }
   }
@@ -2539,6 +2620,20 @@
       btn.setAttribute("data-selected", btn.getAttribute("data-lnc-prev-selected") || "focused");
       btn.removeAttribute("data-lnc-prev-selected");
     });
+    document.querySelectorAll("[data-lnc-prev-aria-current]").forEach(btn => {
+      btn.setAttribute("aria-current", btn.getAttribute("data-lnc-prev-aria-current") || "page");
+      btn.removeAttribute("data-lnc-prev-aria-current");
+    });
+    document.querySelectorAll("[data-lnc-prev-classes]").forEach(btn => {
+      const cls = (btn.getAttribute("data-lnc-prev-classes") || "").split(/\s+/).filter(Boolean);
+      cls.forEach(c => btn.classList.add(c));
+      btn.removeAttribute("data-lnc-prev-classes");
+    });
+    const topHeading = document.querySelector('[data-testid="settings-top-row"] .text-heading[data-lnc-orig-heading]');
+    if (topHeading) {
+      topHeading.textContent = topHeading.getAttribute("data-lnc-orig-heading") || "";
+      topHeading.removeAttribute("data-lnc-orig-heading");
+    }
     const host = document.getElementById("lnc-settings-pane-host");
     if (host) host.style.display = "none";
     document.querySelectorAll("[data-lnc-native-pane='1']").forEach(el => {
@@ -3627,7 +3722,7 @@
       tabProviders.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        switchCustomTab("providers");
+        (window.__lncSwitchCustomSettingsTab || switchCustomTab)("providers");
       });
 
       const tabCatalog = document.createElement("button");
@@ -3653,7 +3748,7 @@
       tabCatalog.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        switchCustomTab("catalog");
+        (window.__lncSwitchCustomSettingsTab || switchCustomTab)("catalog");
       });
 
       layout.anchorBtn.insertAdjacentElement("afterend", tabProviders);
@@ -3672,9 +3767,26 @@
   }
 
   async function boot() {
-    if (window.__lncSettingsUiBootedV19) return;
+    if (window.__lncSettingsUiBootedV21) return;
+    const wasBootedEarlier = !!window.__lncSettingsUiBooted;
+    window.__lncSettingsUiBootedV21 = true;
     window.__lncSettingsUiBootedV19 = true;
     window.__lncSettingsUiBooted = true;
+    ensureStyles();
+    if (wasBootedEarlier) {
+      document.querySelectorAll('.lnc-sidebar-tab[data-lnc-tab="providers"], .lnc-sidebar-tab[data-lnc-tab="catalog"]').forEach(btn => {
+        const slug = btn.getAttribute("data-lnc-tab");
+        const clone = btn.cloneNode(true);
+        clone.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          (window.__lncSwitchCustomSettingsTab || switchCustomTab)(slug);
+        });
+        btn.replaceWith(clone);
+      });
+      injectCustomSettingsTabs();
+      return;
+    }
     installMainWorldFetchHook();
     ensureLocalSessionsModelGuard();
     if (window.__lncInitialState && window.__lncInitialState.config) {
