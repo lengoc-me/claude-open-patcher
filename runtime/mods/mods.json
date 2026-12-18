@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "app": "claude-desktop",
+  "version": "1.2.0",
+  "description": "LNC External Plugin & Mod Suite for Claude Desktop (loaded via Layer 0 Core Hook; overridable in %APPDATA%\\Claude\\mods\\)",
+  "mainMods": [
+    {
+      "id": "claude-multi-provider",
+      "file": "main/10-claude-multi-provider.cjs",
+      "failOpen": true,
+      "description": "Multi-Provider LLM Gateway (127.0.0.1:18319), CPA /v1 + /v1beta Single Source of Truth, Context Usage normalizer, 5-layer anti-fallback model lock, and 113-Agent Role-Play scanner."
+    }
+  ],
+  "rendererMods": [
+    {
+      "id": "claude-multi-provider-ui",
+      "file": "renderer/10-claude-multi-provider-ui.js",
+      "failOpen": true,
+      "description": "Settings LLM Providers & Model Catalog UI, main-world /app_start fetch hook, and Top-Bar interactive 113-Agent Role-Play picker."
+    }
+  ]
+}
