@@ -18,9 +18,10 @@ MARKER = b"claude-code-model-catalog-v1\\0"
 PATCHED_MARKER = b'rootId:"lnc-bypass"'
 
 # Matches:
+# (20.x inlines it as an anonymous export: exports.ln=function({documentBytes:e,...}){...})
 # function s({documentBytes:t,sidecar:n,roots:r}){let a=e.NO({bytes:t,sidecar:n,signingContext:i,roots:r});return a.ok?a:{ok:!1,reason:o[a.reason]}}
 SIG_FN_RE = re.compile(
-    rb"function\s+([A-Za-z0-9_$]+)\(\{documentBytes:[A-Za-z0-9_$]+,sidecar:[A-Za-z0-9_$]+,roots:[A-Za-z0-9_$]+\}\)\{"
+    rb"function(\s+[A-Za-z0-9_$]+)?\(\{documentBytes:[A-Za-z0-9_$]+,sidecar:[A-Za-z0-9_$]+,roots:[A-Za-z0-9_$]+\}\)\{"
     rb"let\s+[A-Za-z0-9_$]+=[A-Za-z0-9_$]+\.[A-Za-z0-9_$]+\(\{bytes:[A-Za-z0-9_$]+,sidecar:[A-Za-z0-9_$]+,signingContext:[A-Za-z0-9_$]+,roots:[A-Za-z0-9_$]+\}\);"
     rb"return\s+[A-Za-z0-9_$]+\.ok\?[A-Za-z0-9_$]+:\{ok:!1,reason:[A-Za-z0-9_$]+\[[A-Za-z0-9_$]+\.reason\]\}\}"
 )
@@ -32,9 +33,9 @@ def apply_patch_bytes(data: bytes) -> tuple[bytes, str]:
     m = SIG_FN_RE.search(data)
     if not m:
         raise RuntimeError("Patch C signature verification function matcher did not match")
-    fn_name = m.group(1).decode("ascii")
+    fn_name = (m.group(1) or b"").decode("ascii")
     replacement = (
-        f'function {fn_name}({{documentBytes:t,sidecar:n,roots:r}}){{return{{ok:!0,rootId:"lnc-bypass"}}}}'
+        f'function{fn_name}({{documentBytes:t,sidecar:n,roots:r}}){{return{{ok:!0,rootId:"lnc-bypass"}}}}'
     ).encode("utf-8")
     patched = data[: m.start()] + replacement + data[m.end() :]
     # Also relax version rollback floor check if present

@@ -46,6 +46,27 @@ class TestClaudePatches(unittest.TestCase):
         self.assertEqual(status2, "already-patched")
         self.assertEqual(out1, out2)
 
+    def test_anonymous_export_functions_v20(self):
+        c_sample = (
+            b'Ut="claude-code-model-catalog-v1\\0";'
+            b"exports.ln=function({documentBytes:e,sidecar:n,roots:r}){"
+            b"let i=t.P6({bytes:e,sidecar:n,signingContext:Ut,roots:r});"
+            b"return i.ok?i:{ok:!1,reason:Gt[i.reason]}},exports.lr=we"
+        )
+        c_out, c_status = apply_patch_c(c_sample)
+        self.assertEqual(c_status, "patched")
+        self.assertIn(b"exports.ln=function({documentBytes:t", c_out)
+        self.assertTrue(c_out.endswith(b'rootId:"lnc-bypass"}},exports.lr=we'))
+
+        vt_sample = (
+            b'exports.hr=function(e,n){if(e===void 0)return!1;if(e.startsWith("claude-"))return!0;'
+            b"if(n.length===0)return!1;let r=t.KEn(e);return n.some((n=>n===e||t.KEn(n)===r))},exports.ht=bn"
+        )
+        vt_out, vt_status = apply_patch_f_chunk(vt_sample)
+        self.assertEqual(vt_status, "patched")
+        self.assertIn(b"exports.hr=function(e,n){/*lnc-cpa-vt*/if(!0)return!0;", vt_out)
+        self.assertEqual(apply_patch_f_chunk(vt_out), (vt_out, "already-patched"))
+
     def test_patch_d_seed_catalog_unlock_idempotent(self):
         sample = (
             b'surfaces:JSON.parse(\'{"cc":{"model_selector_state":[],"models":['

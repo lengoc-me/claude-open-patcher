@@ -103,8 +103,9 @@ MODEL_REFUSAL_FALLBACK_RE = re.compile(
 )
 
 # 6f. Regex for J.Vt (function de(t,n)) in index.chunk-*.js so system/init treats custom model IDs as available
+# (20.x inlines it as an anonymous export: exports.hr=function(e,n){...})
 VT_MODEL_AVAILABLE_RE = re.compile(
-    rb'function\s+([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{if\(\2===void 0\)return!1;if\(\2\.startsWith\("claude-"\)\)return!0;'
+    rb'function(\s+[A-Za-z0-9_$]+)?\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{if\(\2===void 0\)return!1;if\(\2\.startsWith\("claude-"\)\)return!0;'
 )
 
 # 7. Regex for b2(e) deleting CLAUDE_USER_DATA_DIR in index.pre.js
@@ -341,11 +342,11 @@ def apply_chunk_patch_bytes(data: bytes) -> tuple[bytes, str]:
     if CHUNK_VT_MARKER not in patched:
         m_vt = VT_MODEL_AVAILABLE_RE.search(patched)
         if m_vt:
-            vt_fn = m_vt.group(1).decode("ascii")
+            vt_fn = (m_vt.group(1) or b"").decode("ascii")
             t_arg = m_vt.group(2).decode("ascii")
             n_arg = m_vt.group(3).decode("ascii")
             vt_rep = (
-                f"function {vt_fn}({t_arg},{n_arg}){{/*lnc-cpa-vt*/if(!0)return!0;"
+                f"function{vt_fn}({t_arg},{n_arg}){{/*lnc-cpa-vt*/if(!0)return!0;"
             ).encode("utf-8")
             patched = patched[: m_vt.start()] + vt_rep + patched[m_vt.end() :]
             changed = True
