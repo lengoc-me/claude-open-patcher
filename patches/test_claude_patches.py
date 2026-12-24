@@ -11,9 +11,11 @@ from pathlib import Path
 
 from asar_integrity import compute_integrity, repack_with_changes, scan_integrity
 from patch_claude_asar_builtin_cpa_harness import (
+    REQUIRED_CHUNK_MARKERS,
     apply_chunk_patch_bytes as apply_patch_f_chunk,
     apply_main_pre_patch_bytes as apply_patch_f_main,
     apply_renderer_patch_bytes as apply_patch_f_renderer,
+    missing_chunk_markers,
 )
 from patch_claude_asar_catalog_signature_bypass import apply_patch_bytes as apply_patch_c
 from patch_claude_asar_seed_catalog_unlock import apply_patch_bytes as apply_patch_d
@@ -66,6 +68,11 @@ class TestClaudePatches(unittest.TestCase):
         self.assertEqual(vt_status, "patched")
         self.assertIn(b"exports.hr=function(e,n){/*lnc-cpa-vt*/if(!0)return!0;", vt_out)
         self.assertEqual(apply_patch_f_chunk(vt_out), (vt_out, "already-patched"))
+
+    def test_patch_f_reports_missing_hooks(self):
+        self.assertEqual(missing_chunk_markers(REQUIRED_CHUNK_MARKERS), [])
+        without_vt = [m for m in REQUIRED_CHUNK_MARKERS if m != b"/*lnc-cpa-vt*/"]
+        self.assertEqual(missing_chunk_markers(without_vt), ["/*lnc-cpa-vt*/"])
 
     def test_patch_d_seed_catalog_unlock_idempotent(self):
         sample = (

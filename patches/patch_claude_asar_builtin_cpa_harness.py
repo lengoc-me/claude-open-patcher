@@ -46,6 +46,20 @@ MAIN_MARKER = b"/*lnc-cpa-main-v21*/"
 RENDERER_MARKER = b"/*lnc-cpa-renderer-v21*/"
 USERDATA_MARKER = b"/*lnc-keep-userdata*/"
 
+# Every hook here must land in some chunk, otherwise a feature is silently lost.
+# lnc-cpa-agent is left out: since 19.x upstream returns `agent` from formatSessionForEvent itself.
+REQUIRED_CHUNK_MARKERS = (
+    CHUNK_MARKER,
+    CHUNK_VAL_MARKER,
+    CHUNK_JO_MARKER,
+    CHUNK_CTX_MARKER,
+    CHUNK_LSM_MARKER,
+    CHUNK_SORT_AGENTS_MARKER,
+    CHUNK_NO_FALLBACK_MARKER,
+    CHUNK_NO_REFUSAL_MARKER,
+    CHUNK_VT_MARKER,
+)
+
 # 1. Regex for lWa(e) ANTHROPIC_BASE_URL assignment in index.chunk-*.js
 LWA_BASE_URL_RE = re.compile(
     rb'ANTHROPIC_BASE_URL:([A-Za-z0-9_$]+)\.type!=="3p"&&([A-Za-z0-9_$]+)\("CLAUDE_E2E_INFERENCE_BASE_URL"\)\|\|([A-Za-z0-9_$]+)\.apiHost'
@@ -427,6 +441,13 @@ def apply_renderer_patch_bytes(data: bytes) -> tuple[bytes, str]:
     return data + b"\n" + RENDERER_UI_JS.encode("utf-8"), "patched"
 
 
+def missing_chunk_markers(chunks) -> list[str]:
+    missing = set(REQUIRED_CHUNK_MARKERS)
+    for chunk in chunks:
+        missing = {marker for marker in missing if marker not in chunk}
+    return sorted(marker.decode("ascii") for marker in missing)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-dir", required=True, help="App directory containing resources/app.asar")
@@ -440,6 +461,7 @@ def main() -> None:
     header, payload_start = read_header(asar)
     changes: dict[str, bytes] = {}
     chunk_matched = False
+    chunk_blobs: list[bytes] = []
     pre_matched = False
     renderer_matched = False
 
@@ -474,6 +496,7 @@ def main() -> None:
             ):
                 chunk_matched = True
                 new_blob, status = apply_chunk_patch_bytes(blob)
+                chunk_blobs.append(new_blob)
                 print(f"  {path}: {status}")
                 if status == "patched":
                     changes[path] = new_blob
@@ -494,6 +517,9 @@ def main() -> None:
 
     if not chunk_matched:
         raise SystemExit("Patch F: index.chunk-*.js target not found")
+    missing = missing_chunk_markers(chunk_blobs)
+    if missing:
+        raise SystemExit(f"Patch F: hooks not applied, upstream layout changed: {', '.join(missing)}")
     if not pre_matched:
         raise SystemExit("Patch F: .vite/build/index.pre.js not found")
     if not renderer_matched:
